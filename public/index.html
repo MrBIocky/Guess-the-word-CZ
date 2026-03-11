@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hádej slovo</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f0ebe3;
+      --ink: #1a1512;
+      --accent: #e84c1e;
+      --accent2: #2a6dd9;
+      --muted: #8a8178;
+      --surface: #ffffff;
+      --border: #d4cdc4;
+      --success: #1a8c4e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Space Mono', monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem 4rem;
+    }
+    header {
+      width: 100%; max-width: 680px;
+      display: flex; justify-content: space-between; align-items: flex-end;
+      border-bottom: 2px solid var(--ink);
+      padding-bottom: 1rem; margin-bottom: 2.5rem;
+    }
+    header h1 {
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(1.8rem, 5vw, 2.6rem);
+      font-weight: 800; line-height: 1; letter-spacing: -0.03em;
+    }
+    header h1 span { color: var(--accent); }
+    .header-sub { font-size: 0.7rem; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; text-align: right; }
+
+    .screen { display: none; width: 100%; max-width: 680px; animation: appear 0.25s ease; }
+    .screen.active { display: block; }
+    @keyframes appear { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+
+    .card {
+      background: var(--surface);
+      border: 2px solid var(--ink); border-radius: 2px;
+      padding: 1.8rem; box-shadow: 4px 4px 0 var(--ink); margin-bottom: 1rem;
+    }
+    .card-title {
+      font-family: 'Syne', sans-serif; font-size: 0.65rem; font-weight: 700;
+      letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted);
+      margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem;
+    }
+    .card-title::after { content:''; flex:1; height:1px; background:var(--border); }
+
+    .btn {
+      display: inline-block; font-family: 'Space Mono', monospace;
+      font-size: 0.88rem; font-weight: 700; padding: 0.65rem 1.4rem;
+      border: 2px solid var(--ink); border-radius: 2px; cursor: pointer;
+      transition: transform 0.1s, box-shadow 0.1s;
+      box-shadow: 3px 3px 0 var(--ink); background: var(--surface); color: var(--ink);
+    }
+    .btn:hover { transform: translate(-2px,-2px); box-shadow: 5px 5px 0 var(--ink); }
+    .btn:active { transform: translate(1px,1px); box-shadow: 1px 1px 0 var(--ink); }
+    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 3px 3px 0 rgba(232,76,30,0.5); }
+    .btn-primary:hover { box-shadow: 5px 5px 0 rgba(232,76,30,0.4); }
+    .btn-blue { background: var(--accent2); color: #fff; border-color: var(--accent2); box-shadow: 3px 3px 0 rgba(42,109,217,0.5); }
+    .btn-blue:hover { box-shadow: 5px 5px 0 rgba(42,109,217,0.4); }
+    .btn-sm { padding: 0.4rem 0.85rem; font-size: 0.78rem; box-shadow: 2px 2px 0 var(--ink); }
+    .btn-row { display: flex; gap: 0.7rem; flex-wrap: wrap; margin-top: 1rem; }
+
+    label { display: block; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.35rem; margin-top: 0.8rem; }
+    input[type="text"] {
+      width: 100%; font-family: 'Space Mono', monospace; font-size: 0.95rem;
+      padding: 0.65rem 0.85rem; border: 2px solid var(--ink); border-radius: 2px;
+      background: var(--bg); color: var(--ink); outline: none; transition: box-shadow 0.15s;
+    }
+    input[type="text"]:focus { box-shadow: 3px 3px 0 var(--accent); border-color: var(--accent); }
+
+    .or-divider {
+      display: flex; align-items: center; gap: 1rem; color: var(--muted);
+      font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; margin: 1rem 0;
+    }
+    .or-divider::before, .or-divider::after { content:''; flex:1; height:1px; background:var(--border); }
+
+    .room-code-display {
+      font-family: 'Syne', sans-serif; font-size: 2.4rem; font-weight: 800;
+      letter-spacing: 0.3em; color: var(--accent);
+      background: var(--bg); border: 2px dashed var(--accent);
+      padding: 1rem 1.5rem; text-align: center; border-radius: 2px;
+      cursor: pointer; transition: background 0.15s; user-select: all;
+    }
+    .room-code-display:hover { background: #fde8e1; }
+    .copy-hint { text-align: center; font-size: 0.68rem; color: var(--muted); margin-top: 0.4rem; }
+
+    .status-row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--muted); margin-top: 1rem; }
+    .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); animation: pulse 1.4s infinite; flex-shrink:0; }
+    .dot.green { background: var(--success); animation: none; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.25} }
+
+    .role-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; margin-top: 0.5rem; }
+    .role-card {
+      border: 2px solid var(--border); border-radius: 2px; padding: 1.3rem 1rem;
+      cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s; text-align: center;
+    }
+    .role-card:hover { border-color: var(--ink); transform: translateY(-2px); box-shadow: 3px 3px 0 var(--ink); }
+    .role-card.selected { border-color: var(--accent); box-shadow: 3px 3px 0 var(--accent); background: #fff5f2; }
+    .role-icon { font-size: 1.8rem; margin-bottom: 0.4rem; }
+    .role-name { font-family: 'Syne', sans-serif; font-weight: 700; font-size: 0.95rem; }
+    .role-desc { font-size: 0.72rem; color: var(--muted); margin-top: 0.25rem; line-height: 1.4; }
+
+    .word-panel {
+      font-family: 'Syne', sans-serif; font-size: clamp(1.4rem, 4vw, 2rem); font-weight: 800;
+      letter-spacing: 0.1em; text-align: center; padding: 1.2rem;
+      background: var(--ink); color: var(--bg); border-radius: 2px; margin-bottom: 1rem;
+    }
+    .word-panel.hidden { background: var(--bg); color: var(--ink); border: 2px solid var(--ink); font-style: italic; }
+
+    .game-meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem; flex-wrap: wrap; gap: 0.5rem; }
+    .q-badge { font-size: 0.7rem; color: var(--muted); border: 1px solid var(--border); padding: 0.2rem 0.6rem; border-radius: 2px; }
+    .q-badge strong { color: var(--ink); font-size: 0.85rem; }
+
+    .chat-box {
+      border: 2px solid var(--border); border-radius: 2px; height: 320px;
+      overflow-y: auto; padding: 0.8rem; display: flex; flex-direction: column;
+      gap: 0.5rem; background: var(--bg); scroll-behavior: smooth;
+    }
+    .msg { padding: 0.45rem 0.75rem; border-radius: 2px; font-size: 0.85rem; line-height: 1.5; max-width: 90%; animation: msgIn 0.2s ease; border: 1px solid transparent; }
+    @keyframes msgIn { from{opacity:0;transform:translateX(-5px)} to{opacity:1;transform:translateX(0)} }
+    .msg-meta { font-size: 0.62rem; letter-spacing: 0.05em; text-transform: uppercase; opacity: 0.5; margin-bottom: 0.15rem; }
+    .msg.question { background: #edf3fd; border-color: #c0d4f5; align-self: flex-start; }
+    .msg.my-question { background: #f0f0ff; border-color: #c0c0f0; align-self: flex-end; }
+    .msg.ans-yes { background: #edfaf3; border-color: #a8e6c4; color: var(--success); font-weight: 700; align-self: flex-start; }
+    .msg.ans-no { background: #fef0ee; border-color: #f5b8ad; color: var(--accent); font-weight: 700; align-self: flex-start; }
+    .msg.ans-other { background: #fafaf0; border-color: #e0e0a0; align-self: flex-start; }
+    .msg.my-ans { background: #f8f8f8; border-color: var(--border); align-self: flex-end; font-weight: 600; }
+    .msg.system { background: transparent; border-color: transparent; color: var(--muted); font-style: italic; font-size: 0.75rem; align-self: center; text-align: center; }
+    .msg.victory { background: var(--ink); color: var(--bg); align-self: center; text-align: center; font-family: 'Syne', sans-serif; font-weight: 700; font-size: 0.95rem; padding: 0.75rem 1.4rem; max-width: 100%; letter-spacing: 0.04em; }
+
+    .answer-panel { display: none; padding: 0.8rem; background: #fffaf8; border: 1px solid var(--border); border-radius: 2px; margin-top: 0.7rem; }
+    .answer-panel.visible { display: block; }
+    .pending-q { font-size: 0.8rem; color: var(--muted); margin-bottom: 0.6rem; font-style: italic; }
+    .ans-btns { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+    .input-area { margin-top: 0.8rem; }
+    .input-row { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+    .input-row input { flex: 1; }
+    .input-divider { font-size: 0.7rem; color: var(--muted); margin: 0.6rem 0 0.3rem; text-transform: uppercase; letter-spacing: 0.08em; }
+
+    .waiting-msg { margin-top: 0.8rem; font-size: 0.8rem; color: var(--muted); font-style: italic; text-align: center; padding: 0.5rem; }
+
+    .error-box { background: #fef0ee; border: 1px solid var(--accent); border-radius: 2px; padding: 0.6rem 0.9rem; font-size: 0.82rem; color: var(--accent); margin-top: 0.6rem; display: none; }
+
+    .notif {
+      position: fixed; bottom: 2rem; left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--ink); color: var(--bg); padding: 0.55rem 1.1rem;
+      border-radius: 2px; font-size: 0.8rem; opacity: 0;
+      transition: opacity 0.2s, transform 0.2s; pointer-events: none; z-index: 999; white-space: nowrap;
+    }
+    .notif.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .small { font-size: 0.78rem; color: var(--muted); }
+    .mt { margin-top: 0.7rem; }
+    @media(max-width:480px) { .role-grid{grid-template-columns:1fr;} .input-row{flex-direction:column;} }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Hádej<br><span>slovo</span></h1>
+  <div class="header-sub">Multiplayer<br>online hra</div>
+</header>
+
+<!-- LOBBY -->
+<div class="screen active" id="s-lobby">
+  <div class="card">
+    <div class="card-title">Tvoje jméno</div>
+    <label for="inp-name">Jak se jmenuješ?</label>
+    <input type="text" id="inp-name" placeholder="Např. Tomáš" maxlength="20" autocomplete="off">
+    <div class="error-box" id="err-lobby"></div>
+  </div>
+  <div class="card">
+    <div class="card-title">Nová místnost</div>
+    <p class="small">Vytvoř místnost a pošli kód kamarádovi.</p>
+    <div class="btn-row"><button class="btn btn-primary" onclick="createRoom()">Vytvořit místnost</button></div>
+  </div>
+  <div class="or-divider">nebo</div>
+  <div class="card">
+    <div class="card-title">Připojit se</div>
+    <label for="inp-code">Kód místnosti od kamaráda</label>
+    <input type="text" id="inp-code" placeholder="Např. AB3XZ" maxlength="5" autocomplete="off" style="text-transform:uppercase;letter-spacing:0.2em;font-size:1.2rem">
+    <div class="btn-row"><button class="btn btn-blue" onclick="joinRoom()">Připojit se</button></div>
+  </div>
+</div>
+
+<!-- WAITING -->
+<div class="screen" id="s-waiting">
+  <div class="card">
+    <div class="card-title">Místnost vytvořena</div>
+    <p class="small" style="margin-bottom:1rem">Pošli tento kód kamarádovi:</p>
+    <div class="room-code-display" id="disp-code" onclick="copyCode()">—</div>
+    <div class="copy-hint">klikni pro zkopírování</div>
+    <div class="status-row"><span class="dot" id="wait-dot"></span><span id="wait-status">Čekám na kamaráda…</span></div>
+  </div>
+</div>
+
+<!-- SETUP -->
+<div class="screen" id="s-setup">
+  <div class="card">
+    <div class="card-title">Výběr rolí</div>
+    <p class="small mt">Vyber si svoji roli. Každý musí mít jinou.</p>
+    <div class="role-grid" style="margin-top:1rem">
+      <div class="role-card" id="rc-setter" onclick="selectRole('setter')">
+        <div class="role-icon">🔒</div>
+        <div class="role-name">Zadavatel</div>
+        <div class="role-desc">Zadáš tajné slovo a odpovídáš na otázky</div>
+      </div>
+      <div class="role-card" id="rc-guesser" onclick="selectRole('guesser')">
+        <div class="role-icon">🔍</div>
+        <div class="role-name">Hádač</div>
+        <div class="role-desc">Kladeš otázky a snažíš se uhodnout slovo</div>
+      </div>
+    </div>
+    <p class="small mt" id="partner-role-msg" style="font-style:italic"></p>
+
+    <div id="word-area" style="display:none;margin-top:1rem">
+      <label for="inp-word">Zadej tajné slovo</label>
+      <input type="text" id="inp-word" placeholder="Např. slon, Paříž, kytara…" maxlength="30" autocomplete="off">
+      <p class="small mt">Hádač to neuvidí.</p>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-primary" id="btn-start" onclick="startGame()" style="display:none">Spustit hru →</button>
+    </div>
+    <p class="small mt" id="setup-wait-msg" style="font-style:italic;display:none">Čekám až kamarád vybere roli…</p>
+  </div>
+</div>
+
+<!-- GAME -->
+<div class="screen" id="s-game">
+  <div class="game-meta">
+    <div class="status-row" style="margin:0"><span class="dot green"></span><span id="game-status">Hra probíhá</span></div>
+    <div class="q-badge">Otázek: <strong id="q-num">0</strong></div>
+  </div>
+
+  <div class="word-panel hidden" id="word-panel">???</div>
+
+  <div class="card" style="padding:1rem">
+    <div class="card-title">Průběh hry</div>
+    <div class="chat-box" id="chat"></div>
+
+    <!-- Setter: answer pending question -->
+    <div class="answer-panel" id="ans-panel">
+      <div class="pending-q" id="pending-q"></div>
+      <div class="ans-btns">
+        <button class="btn btn-sm" style="background:#edfaf3;border-color:#1a8c4e;color:#1a8c4e" onclick="sendAnswer('ANO')">✓ ANO</button>
+        <button class="btn btn-sm" style="background:#fef0ee;border-color:#e84c1e;color:#e84c1e" onclick="sendAnswer('NE')">✗ NE</button>
+        <button class="btn btn-sm" onclick="sendAnswer('NEVÍM')">~ NEVÍM</button>
+        <button class="btn btn-sm" onclick="sendAnswer('ČÁSTEČNĚ')">≈ ČÁSTEČNĚ</button>
+      </div>
+    </div>
+
+    <!-- Guesser: question + guess inputs -->
+    <div class="input-area" id="guesser-input" style="display:none">
+      <div class="input-row">
+        <input type="text" id="inp-question" placeholder="Otázka na Ano/Ne…" maxlength="120" autocomplete="off">
+        <button class="btn btn-sm btn-blue" onclick="sendQuestion()">Zeptat se</button>
+      </div>
+      <div class="input-divider">— nebo hádej přímo —</div>
+      <div class="input-row">
+        <input type="text" id="inp-guess" placeholder="Moje tip…" maxlength="30" autocomplete="off">
+        <button class="btn btn-sm btn-primary" onclick="sendGuess()">Hádám!</button>
+      </div>
+    </div>
+
+    <div class="waiting-msg" id="waiting-msg" style="display:none">⏳ Čekám na odpověď…</div>
+  </div>
+
+  <div class="btn-row" style="justify-content:flex-end">
+    <button class="btn btn-sm" onclick="playAgain()">Hrát znovu</button>
+  </div>
+</div>
+
+<div class="notif" id="notif"></div>
+
+<script>
+const socket = io();
+
+// ── State ──────────────────────────────────
+let myName = '', myRole = null, partnerRole = null, gameOver = false, qCount = 0, waitingForAnswer = false;
+
+// ── Helpers ────────────────────────────────
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function notify(msg, ms = 2200) {
+  const el = document.getElementById('notif');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), ms);
+}
+
+function addMsg(cls, sender, text) {
+  const box = document.getElementById('chat');
+  const div = document.createElement('div');
+  div.className = 'msg ' + cls;
+  if (sender) {
+    const m = document.createElement('div');
+    m.className = 'msg-meta';
+    m.textContent = sender;
+    div.appendChild(m);
+  }
+  const t = document.createElement('span');
+  t.textContent = text;
+  div.appendChild(t);
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function showErr(id, msg) {
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 4000);
+}
+
+// ── Lobby ──────────────────────────────────
+function createRoom() {
+  myName = document.getElementById('inp-name').value.trim() || 'Hráč 1';
+  socket.emit('create-room', { name: myName });
+}
+
+function joinRoom() {
+  myName = document.getElementById('inp-name').value.trim() || 'Hráč 2';
+  const code = document.getElementById('inp-code').value.trim().toUpperCase();
+  if (!code || code.length < 3) { showErr('err-lobby', 'Zadej kód místnosti.'); return; }
+  socket.emit('join-room', { code, name: myName });
+}
+
+function copyCode() {
+  const code = document.getElementById('disp-code').textContent;
+  navigator.clipboard.writeText(code).then(() => notify('Kód zkopírován: ' + code));
+}
+
+// ── Setup ──────────────────────────────────
+function selectRole(role) {
+  myRole = role;
+  document.getElementById('rc-setter').classList.toggle('selected', role === 'setter');
+  document.getElementById('rc-guesser').classList.toggle('selected', role === 'guesser');
+  socket.emit('select-role', { role });
+  updateSetup();
+}
+
+function updateSetup() {
+  const msg = document.getElementById('partner-role-msg');
+  const conflict = myRole && partnerRole && myRole === partnerRole;
+
+  if (conflict) {
+    msg.textContent = '⚠ Oba jste vybrali stejnou roli! Jeden z vás musí změnit.';
+    document.getElementById('word-area').style.display = 'none';
+    document.getElementById('btn-start').style.display = 'none';
+    document.getElementById('setup-wait-msg').style.display = 'none';
+    return;
+  }
+
+  if (partnerRole) {
+    msg.textContent = 'Kamarád si vybral: ' + (partnerRole === 'setter' ? 'Zadavatel 🔒' : 'Hádač 🔍');
+  } else {
+    msg.textContent = '';
+  }
+
+  document.getElementById('word-area').style.display = myRole === 'setter' ? 'block' : 'none';
+
+  if (myRole === 'setter' && partnerRole === 'guesser') {
+    document.getElementById('btn-start').style.display = 'inline-block';
+    document.getElementById('setup-wait-msg').style.display = 'none';
+  } else if (myRole === 'guesser' && partnerRole === 'setter') {
+    document.getElementById('btn-start').style.display = 'none';
+    document.getElementById('setup-wait-msg').style.display = 'block';
+    document.getElementById('setup-wait-msg').textContent = 'Čekám až zadavatel spustí hru…';
+  } else {
+    document.getElementById('btn-start').style.display = 'none';
+    document.getElementById('setup-wait-msg').style.display = myRole ? 'block' : 'none';
+    document.getElementById('setup-wait-msg').textContent = 'Čekám až kamarád vybere roli…';
+  }
+}
+
+function startGame() {
+  const word = document.getElementById('inp-word').value.trim();
+  if (!word) { notify('Zadej tajné slovo!'); return; }
+  socket.emit('start-game', { word });
+}
+
+// ── Game ───────────────────────────────────
+function beginGame(isSetter, word) {
+  gameOver = false; qCount = 0; waitingForAnswer = false;
+  document.getElementById('q-num').textContent = '0';
+  document.getElementById('chat').innerHTML = '';
+  document.getElementById('ans-panel').classList.remove('visible');
+  document.getElementById('waiting-msg').style.display = 'none';
+
+  show('s-game');
+  const panel = document.getElementById('word-panel');
+
+  if (isSetter) {
+    panel.textContent = word;
+    panel.classList.remove('hidden');
+    document.getElementById('guesser-input').style.display = 'none';
+    document.getElementById('game-status').textContent = 'Tvoje slovo: ' + word;
+    addMsg('system', null, 'Hra začala! Odpovídej na otázky hádače.');
+  } else {
+    panel.textContent = '???';
+    panel.classList.add('hidden');
+    document.getElementById('guesser-input').style.display = 'block';
+    document.getElementById('game-status').textContent = 'Hádej tajné slovo!';
+    addMsg('system', null, 'Hra začala! Kladeš otázky na Ano/Ne a zkus uhodnout slovo.');
+  }
+}
+
+function sendQuestion() {
+  if (gameOver || waitingForAnswer) return;
+  const inp = document.getElementById('inp-question');
+  const text = inp.value.trim();
+  if (!text) return;
+  socket.emit('question', { text });
+  addMsg('my-question', 'Ty', text);
+  inp.value = '';
+  waitingForAnswer = true;
+  document.getElementById('waiting-msg').style.display = 'block';
+}
+
+function sendAnswer(ans) {
+  if (gameOver) return;
+  socket.emit('answer', { text: ans });
+  addMsg('my-ans', 'Ty (odpověď)', ans);
+  document.getElementById('ans-panel').classList.remove('visible');
+}
+
+function sendGuess() {
+  if (gameOver || waitingForAnswer) return;
+  const inp = document.getElementById('inp-guess');
+  const text = inp.value.trim();
+  if (!text) return;
+  socket.emit('guess', { text });
+  addMsg('my-question', 'Ty (tip)', '🎯 ' + text);
+  inp.value = '';
+  waitingForAnswer = true;
+  document.getElementById('waiting-msg').style.display = 'block';
+}
+
+function endGame(won, word) {
+  gameOver = true;
+  waitingForAnswer = false;
+  document.getElementById('guesser-input').style.display = 'none';
+  document.getElementById('waiting-msg').style.display = 'none';
+  document.getElementById('ans-panel').classList.remove('visible');
+  document.getElementById('game-status').textContent = won ? '🎉 Vyhráno!' : 'Hra skončila';
+  if (word) {
+    const panel = document.getElementById('word-panel');
+    panel.textContent = word;
+    panel.classList.remove('hidden');
+  }
+}
+
+function playAgain() {
+  socket.emit('play-again');
+  myRole = null; partnerRole = null;
+  document.getElementById('rc-setter').classList.remove('selected');
+  document.getElementById('rc-guesser').classList.remove('selected');
+  document.getElementById('word-area').style.display = 'none';
+  document.getElementById('btn-start').style.display = 'none';
+  document.getElementById('partner-role-msg').textContent = '';
+  document.getElementById('setup-wait-msg').style.display = 'none';
+  show('s-setup');
+}
+
+// ── Socket events ──────────────────────────
+socket.on('room-created', ({ code }) => {
+  document.getElementById('disp-code').textContent = code;
+  show('s-waiting');
+});
+
+socket.on('partner-joined', ({ partnerName }) => {
+  document.getElementById('wait-dot').classList.add('green');
+  document.getElementById('wait-status').textContent = partnerName + ' se připojil(a)!';
+  setTimeout(() => show('s-setup'), 800);
+});
+
+socket.on('joined-room', ({ code, partnerName }) => {
+  notify(partnerName + ' čeká v místnosti ' + code);
+  show('s-setup');
+});
+
+socket.on('partner-role', ({ role }) => {
+  partnerRole = role;
+  updateSetup();
+});
+
+socket.on('game-started', () => {
+  beginGame(false, null);
+});
+
+socket.on('game-started-setter', () => {
+  const word = document.getElementById('inp-word').value.trim();
+  beginGame(true, word);
+});
+
+socket.on('question', ({ text, from }) => {
+  qCount++;
+  document.getElementById('q-num').textContent = qCount;
+  addMsg('question', from, text);
+  document.getElementById('pending-q').textContent = '❓ ' + text;
+  document.getElementById('ans-panel').classList.add('visible');
+});
+
+socket.on('answer', ({ text, from }) => {
+  const cls = text === 'ANO' ? 'ans-yes' : text === 'NE' ? 'ans-no' : 'ans-other';
+  addMsg(cls, from, text);
+  waitingForAnswer = false;
+  document.getElementById('waiting-msg').style.display = 'none';
+});
+
+socket.on('wrong-guess', ({ guess, from }) => {
+  addMsg('ans-no', from + ' (tip)', '🤔 „' + guess + '" — špatně!');
+});
+
+socket.on('guess-wrong', ({ guess }) => {
+  addMsg('ans-no', null, '✗ „' + guess + '" není správně. Zkus to dál!');
+  waitingForAnswer = false;
+  document.getElementById('waiting-msg').style.display = 'none';
+});
+
+socket.on('game-won', ({ guesser, word }) => {
+  addMsg('victory', null, '🎉 ' + guesser + ' uhodl(a) slovo: „' + word + '"!');
+  endGame(myRole === 'guesser', word);
+});
+
+socket.on('partner-play-again', ({ name }) => {
+  notify(name + ' chce hrát znovu!', 3000);
+  addMsg('system', null, name + ' chce hrát znovu.');
+});
+
+socket.on('partner-disconnected', () => {
+  notify('Kamarád se odpojil.', 4000);
+  addMsg('system', null, '⚠ Kamarád se odpojil.');
+});
+
+socket.on('error-msg', msg => {
+  showErr('err-lobby', msg);
+});
+
+// Enter key
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const id = document.activeElement.id;
+  if (id === 'inp-question') sendQuestion();
+  else if (id === 'inp-guess') sendGuess();
+  else if (id === 'inp-code') joinRoom();
+});
+</script>
+</body>
+</html>
